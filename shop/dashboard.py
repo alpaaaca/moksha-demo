@@ -16,19 +16,20 @@ from datetime import timedelta
 
 import moksha as mk
 
+from . import datasets
 from .steps import render_dashboard
 
 WINDOW = 14
 
 
 @mk.pipeline(title="Refresh the dashboard", group="shop",
-             subscribe=mk.Subscription("mart.shop_daily", debounce=20, max_wait=120))
+             subscribe=mk.Subscription(datasets.shop_daily, debounce=20, max_wait=120))
 def refresh_dashboard(ctx, versions: list):
     """The last two weeks of revenue, redrawn when new days are closed."""
     newest = dt.date.fromisoformat(max(v.partition for v in versions))
     days = []
     for i in range(WINDOW - 1, -1, -1):
-        v = ctx.latest_version("mart.shop_daily", partition=(newest - timedelta(days=i)).isoformat())
+        v = ctx.latest_version(datasets.shop_daily, partition=(newest - timedelta(days=i)).isoformat())
         if v is not None:
             days.append(v.meta)
     shown = ctx.step(render_dashboard, days)

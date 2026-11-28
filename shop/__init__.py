@@ -7,5 +7,17 @@
     dashboard.py  refresh_dashboard: starts by itself when a day is closed
     returns.py    watch_returns: a long-running poll of an inbox, continue_as_new
 
+    datasets.py   the datasets the steps write, declared once
+
 The source data is in data/shop/ (data/shop/generate.py writes it).
+
+The settings below hold for every step in the shop; a step that needs
+something else says so on its own @mk.step (fx_rates: its own retries
+and timeout; clean_region: the compute queue), and that wins.
 """
+
+import moksha as mk
+
+# A failed step is retried three times, waiting 2s, 4s, 8s: a late file or
+# a flaky source often recovers within that. Nothing runs past 5 minutes.
+mk.defaults(retry=mk.Retry(limit=3, backoff="exponential", initial=2, max=10), timeout="5m")
