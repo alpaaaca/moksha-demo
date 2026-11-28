@@ -21,7 +21,7 @@ from .steps import render_dashboard
 WINDOW = 14
 
 
-@mk.pipeline(title="Refresh the dashboard",
+@mk.pipeline(title="Refresh the dashboard", group="shop",
              subscribe=mk.Subscription("mart.shop_daily", debounce=20, max_wait=120))
 def refresh_dashboard(ctx, versions: list):
     """The last two weeks of revenue, redrawn when new days are closed."""

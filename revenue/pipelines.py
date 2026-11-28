@@ -85,7 +85,7 @@ def revenue_report(revenue: mk.DataVersion, day: str) -> str:
     return lines[0]
 
 
-@mk.pipeline(title="Daily revenue")
+@mk.pipeline(title="Daily revenue", group="revenue")
 def daily(ctx, day: str):
     """Orders for one day, revenue per region from them, and a short report."""
     orders = ctx.step(extract_orders, day)

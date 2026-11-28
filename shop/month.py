@@ -21,7 +21,7 @@ from .close import daily_close
 from .steps import monthly_rollup
 
 
-@mk.pipeline(title="Month end")
+@mk.pipeline(title="Month end", group="shop")
 def month_end(ctx, month: str, max_failed: int = 3):
     """Closes the month's open days (sub-runs of Close the day) and rolls the month up."""
     year, mon = map(int, month.split("-"))

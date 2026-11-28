@@ -44,7 +44,7 @@ class Rejected(Exception):
     """Someone looked at the day and said no."""
 
 
-@mk.pipeline(title="Close the day", max_parallel=6)
+@mk.pipeline(title="Close the day", group="shop", max_parallel=6)
 def daily_close(ctx, day: str, auto_approve: bool = False):
     """One day's books from four regions, held for approval when they look off."""
     # Start everything that doesn't depend on anything, at once.
