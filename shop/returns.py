@@ -25,7 +25,7 @@ from .steps import poll_returns, record_returns
 POLL_EVERY = timedelta(seconds=15)
 
 
-@mk.pipeline(title="Watch returns")
+@mk.pipeline(title="Watch returns", group="shop")
 def watch_returns(ctx, cursor: str = "", recorded: int = 0, polls_per_run: int = 20):
     """Polls the returns inbox and records each batch, until it gets a stop signal."""
     for _ in range(polls_per_run):

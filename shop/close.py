@@ -34,6 +34,7 @@ from datetime import timedelta
 
 import moksha as mk
 
+from . import datasets
 from .steps import (REGIONS, check_anomalies, clean_region, daily_summary, extract_region, fx_rates, load_catalog,
                     publish_report, shard)
 
@@ -44,7 +45,7 @@ class Rejected(Exception):
     """Someone looked at the day and said no."""
 
 
-@mk.pipeline(title="Close the day", max_parallel=6)
+@mk.pipeline(title="Close the day", group="shop", max_parallel=6)
 def daily_close(ctx, day: str, auto_approve: bool = False):
     """One day's books from four regions, held for approval when they look off."""
     # Start everything that doesn't depend on anything, at once.
@@ -73,7 +74,7 @@ def daily_close(ctx, day: str, auto_approve: bool = False):
     d = dt.date.fromisoformat(day)
     history = []
     for i in range(HISTORY_DAYS, 0, -1):
-        v = ctx.latest_version("mart.shop_daily", partition=(d - timedelta(days=i)).isoformat())
+        v = ctx.latest_version(datasets.shop_daily, partition=(d - timedelta(days=i)).isoformat())
         if v is not None:
             history.append(v.meta)
     flags = ctx.step(check_anomalies, parts, history)

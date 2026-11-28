@@ -17,11 +17,12 @@ import datetime as dt
 
 import moksha as mk
 
+from . import datasets
 from .close import daily_close
 from .steps import monthly_rollup
 
 
-@mk.pipeline(title="Month end")
+@mk.pipeline(title="Month end", group="shop")
 def month_end(ctx, month: str, max_failed: int = 3):
     """Closes the month's open days (sub-runs of Close the day) and rolls the month up."""
     year, mon = map(int, month.split("-"))
@@ -29,7 +30,7 @@ def month_end(ctx, month: str, max_failed: int = 3):
 
     closed, failed, started = [], {}, 0
     for day in days:
-        v = ctx.latest_version("mart.shop_daily", partition=day)
+        v = ctx.latest_version(datasets.shop_daily, partition=day)
         if v is None:
             started += 1
             try:
@@ -39,7 +40,7 @@ def month_end(ctx, month: str, max_failed: int = 3):
                 if len(failed) > max_failed:
                     raise RuntimeError(f"{len(failed)} days failed to close, more than {max_failed}: {failed}")
                 continue
-            v = ctx.latest_version("mart.shop_daily", partition=day)
+            v = ctx.latest_version(datasets.shop_daily, partition=day)
             if v is None:  # the run ended without closing the day (it was held)
                 failed[day] = "not closed"
                 continue

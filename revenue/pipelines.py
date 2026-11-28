@@ -19,13 +19,15 @@ from pathlib import Path
 
 import moksha as mk
 
+from . import datasets
+
 SOURCE = Path(__file__).resolve().parent.parent / "data" / "orders.csv"
 log = logging.getLogger(__name__)
 
 
 # reuse=False: it reads data/orders.csv, which the fingerprint doesn't
 # cover, so it must run every time (and moksha won't suggest reuse=).
-@mk.step(reuse=False, output=mk.Dataset("raw.orders", partition="day"))
+@mk.step(reuse=False, output=datasets.orders)
 def extract_orders(day: str) -> dict:
     """The day's orders from the source system (here: a CSV file)."""
     log.info("reading %s", SOURCE.name)
@@ -47,7 +49,7 @@ def extract_orders(day: str) -> dict:
     return {"rows": len(rows)}
 
 
-@mk.step(reuse=True, output=mk.Dataset("mart.daily_revenue", partition="day"))
+@mk.step(reuse=True, output=datasets.daily_revenue)
 def daily_revenue(orders: mk.DataVersion, day: str) -> dict:
     """Revenue per region."""
     totals: dict[str, Decimal] = {}
@@ -72,7 +74,7 @@ def daily_revenue(orders: mk.DataVersion, day: str) -> dict:
     return {"regions": len(totals), "total": str(total)}
 
 
-@mk.step(reuse=True, output=mk.Dataset("reports.revenue", partition="day"))
+@mk.step(reuse=True, output=datasets.report)
 def revenue_report(revenue: mk.DataVersion, day: str) -> str:
     """A short text report."""
     with revenue.path("revenue.csv").open() as f:
@@ -85,7 +87,7 @@ def revenue_report(revenue: mk.DataVersion, day: str) -> str:
     return lines[0]
 
 
-@mk.pipeline(title="Daily revenue")
+@mk.pipeline(title="Daily revenue", group="revenue")
 def daily(ctx, day: str):
     """Orders for one day, revenue per region from them, and a short report."""
     orders = ctx.step(extract_orders, day)

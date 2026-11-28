@@ -101,6 +101,12 @@ with a few surprises built in). It deploys with the same project, so
 `moksha dev` already runs it; `clean_region` runs on a pool of its own
 (`compute` in [moksha.yaml](moksha.yaml)).
 
+Settings are said once and overridden where needed: the shop's steps get
+their retries and timeout from `mk.defaults` in
+[shop/\_\_init\_\_.py](shop/__init__.py), and `fx_rates` and `clean_region`
+say their own on their `@mk.step`. Its datasets are declared once, in
+[shop/datasets.py](shop/datasets.py), and everything else refers to them.
+
 | Pipeline | What it shows |
 |---|---|
 | `daily_close` ([close.py](shop/close.py)) | fan-out with `step_async`/`gather` and `max_parallel`; retries with backoff (a flaky FX API, a late file), `NonRetryable`, catching `StepFailed` to close a day partial; a gate that compares the day with the week before (`ctx.latest_version` and the versions' meta) and waits for a person (`wait_signal`, with a timeout) |

@@ -22,6 +22,8 @@ from pathlib import Path
 
 import moksha as mk
 
+from . import datasets
+
 DATA = Path(__file__).resolve().parent.parent / "data" / "shop"
 REGIONS = ("eu", "us", "apac", "latam")
 CENTS = Decimal("0.01")
@@ -41,7 +43,7 @@ def split(shard_: str) -> tuple[str, str]:
 # --- extracts: they read the outside world -----------------------------------
 
 
-@mk.step(reuse=False, output=mk.Dataset("ref.products", keep=mk.Keep(versions=5)))
+@mk.step(reuse=False, output=datasets.products)
 def load_catalog() -> dict:
     """The product catalog (sku, name, category, cost)."""
     src = DATA / "products.csv"
@@ -56,14 +58,13 @@ class SourceLate(Exception):
     """A region's file isn't there (yet): worth retrying."""
 
 
-@mk.step(reuse=False, retry=mk.Retry(limit=3, backoff="exponential", initial=2, max=10),
-         output=mk.Dataset("raw.shop_orders", partition="shard", keep=mk.Keep(versions=3)))
+@mk.step(reuse=False, output=datasets.orders)
 def extract_region(shard: str) -> dict:
     """One region's orders for one day, as delivered (not checked yet)."""
     day, region = split(shard)
     src = DATA / "orders" / region / f"{day}.jsonl"
     if not src.exists():
-        # Retried (Retry above): a late file often arrives within minutes.
+        # Retried (the shop's defaults): a late file often arrives within minutes.
         raise SourceLate(f"{region} hasn't delivered {src.name} yet")
     text = src.read_text()
     (mk.output().path / "orders.jsonl").write_text(text)
@@ -73,8 +74,9 @@ def extract_region(shard: str) -> dict:
     return {"region": region, "lines": n}
 
 
-@mk.step(reuse="6h", retry=mk.Retry(limit=6, backoff="exponential", initial=0.5, max=8), timeout=30,
-         output=mk.Dataset("ref.fx", partition="day"))
+# Its own retries and timeout, over the shop's: the API fails often but fast.
+@mk.step(reuse="6h", output=datasets.fx, retry=mk.Retry(limit=6, backoff="exponential", initial=0.5, max=8),
+         timeout=30)
 def fx_rates(day: str) -> dict:
     """The day's exchange rates, from a (simulated, flaky) rates API.
 
@@ -99,8 +101,7 @@ def fx_rates(day: str) -> dict:
 # --- transforms: reused while their inputs don't change ----------------------
 
 
-@mk.step(reuse=True, queue="compute",
-         output=mk.Dataset("staging.shop_orders", partition="shard", keep=mk.Keep(versions=3)))
+@mk.step(reuse=True, output=datasets.clean_orders, queue="compute")
 def clean_region(orders: mk.DataVersion, fx: mk.DataVersion, catalog: mk.DataVersion, shard: str) -> dict:
     """Checks each order, converts it to EUR and prices its cost.
 
@@ -201,7 +202,7 @@ def check_anomalies(parts: list[dict], history: list[dict]) -> list[str]:
     return flags
 
 
-@mk.step(reuse=True, output=mk.Dataset("mart.shop_daily", partition="day"))
+@mk.step(reuse=True, output=datasets.shop_daily)
 def daily_summary(parts: list[dict], day: str, missing: list[str], flags: list[str], approved_by: str) -> dict:
     """The day's books: per region and category, in EUR. Partial when a
     region is missing. The totals go in the version's meta too, where
@@ -231,7 +232,7 @@ def daily_summary(parts: list[dict], day: str, missing: list[str], flags: list[s
     return {"revenue_eur": summary["revenue_eur"], "margin_eur": summary["margin_eur"], "partial": summary["partial"]}
 
 
-@mk.step(reuse=True, output=mk.Dataset("reports.shop_daily", partition="day"))
+@mk.step(reuse=True, output=datasets.daily_report)
 def publish_report(summary: mk.DataVersion, day: str) -> str:
     """The day's report, as Markdown."""
     s = json.loads(summary.path("summary.json").read_text())
@@ -255,7 +256,7 @@ def publish_report(summary: mk.DataVersion, day: str) -> str:
     return f"€{rev:,}"
 
 
-@mk.step(reuse=True, output=mk.Dataset("reports.shop_monthly", partition="month"))
+@mk.step(reuse=True, output=datasets.monthly_report)
 def monthly_rollup(days: list[dict], month: str) -> dict:
     """The month from its days' summaries: a CSV of days and a short Markdown report."""
     days = sorted(days, key=lambda d: d["day"])
@@ -285,7 +286,7 @@ def monthly_rollup(days: list[dict], month: str) -> dict:
     return {"days": len(days), "revenue_eur": str(revenue), "partial_days": partial}
 
 
-@mk.step(reuse=True, output=mk.Dataset("reports.shop_dashboard", keep=mk.Keep(versions=10)))
+@mk.step(reuse=True, output=datasets.dashboard)
 def render_dashboard(days: list[dict]) -> str:
     """A small HTML page: revenue per day, stacked by region, an SVG chart."""
     days = sorted(days, key=lambda d: d["day"])
@@ -336,7 +337,7 @@ def poll_returns(cursor: str) -> list[dict]:
     return found
 
 
-@mk.step(reuse=True, output=mk.Dataset("staging.shop_returns", partition="batch", keep=mk.Keep(versions=1)))
+@mk.step(reuse=True, output=datasets.returns)
 def record_returns(returns: list[dict], batch: str) -> dict:
     """A batch of returns as returns.csv; unreadable ones logged and left out."""
     ok = [r for r in returns if "error" not in r]

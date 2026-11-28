@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import moksha as mk  # noqa: E402
 from moksha import testing  # noqa: E402
 
-from shop import steps  # noqa: E402
+from shop import datasets, steps  # noqa: E402
 from shop.close import daily_close  # noqa: E402
 from shop.month import month_end  # noqa: E402
 from shop.returns import watch_returns  # noqa: E402
@@ -83,7 +83,7 @@ def test_anomaly_unanswered_is_held():
 def test_month_end_rolls_up_closed_days_without_sub_runs():
     meta = {"day": "2026-02-01", "orders": 1, "revenue_eur": "1", "margin_eur": "1", "partial": False,
             "flags": [], "regions": {}}
-    r = testing.run(month_end, {"month": "2026-02"}, versions={"mart.shop_daily": mk.DataVersion(id="d", meta=meta)},
+    r = testing.run(month_end, {"month": "2026-02"}, versions={datasets.shop_daily: mk.DataVersion(id="d", meta=meta)},
                     steps={"monthly_rollup": {"revenue_eur": "28", "partial_days": []}})
     assert r.status == "completed", r.message
     assert r.children == [] and r.result["closed"] == 28
