@@ -1,0 +1,10 @@
+version: 2
+
+# Each source is a moksha dataset, written by a Python step (analytics.py
+# maps them with sources=). A model can read only what moksha knows.
+sources:
+  - name: raw
+    tables:
+      - name: orders      # raw.shop_orders_all: every order, as delivered (JSON lines)
+      - name: products    # ref.products: the catalog (CSV)
+      - name: fx          # ref.fx_history: a rate per day and currency (CSV)

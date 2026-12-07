@@ -13,3 +13,9 @@ shop_daily = mk.Dataset("mart.shop_daily", partition="day")
 daily_report = mk.Dataset("reports.shop_daily", partition="day")
 monthly_report = mk.Dataset("reports.shop_monthly", partition="month")
 dashboard = mk.Dataset("reports.shop_dashboard", keep=mk.Keep(versions=10))
+
+# What the dbt project (analytics.py) reads: dbt sources are unpartitioned
+# datasets, so these hold everything delivered so far. ref.products is
+# above. The models' own datasets are analytics.<model>, made by mk.dbt.
+all_orders = mk.Dataset("raw.shop_orders_all", keep=mk.Keep(versions=3))
+fx_history = mk.Dataset("ref.fx_history", keep=mk.Keep(versions=3))

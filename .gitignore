@@ -9,3 +9,5 @@ __pycache__/
 .DS_Store
 # Returns dropped into the shop's inbox while trying watch_returns.
 data/shop/returns/inbox/*.json
+# What publish_dashboard publishes (shop/steps.py).
+.published/

@@ -1,0 +1,8 @@
+# Only for `dbt compile`, which moksha runs when the models change: the
+# models themselves run on the worker's own DuckDB, never on this one.
+analytics:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: ":memory:"

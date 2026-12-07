@@ -316,6 +316,25 @@ def render_dashboard(days: list[dict]) -> str:
     return days[-1]["day"] if days else ""
 
 
+# Where publish_dashboard puts the dashboard for people to open. A hidden
+# directory, so moksha dev doesn't take its changes for code changes.
+PUBLISH_DIR = Path(os.environ.get("SHOP_PUBLISH_DIR", DATA.parent.parent / ".published"))
+
+
+# reuse=False: it writes outside moksha, so it must run each time. Its
+# fingerprint doesn't hold the branch either, so it asks.
+@mk.step(reuse=False)
+def publish_dashboard(dashboard: mk.DataVersion) -> str:
+    """The dashboard where people open it: on main, the one they see; on a
+    branch, beside it, under branches/<branch>/."""
+    branch = mk.branch()  # None on main
+    where = PUBLISH_DIR / "branches" / branch if branch else PUBLISH_DIR
+    where.mkdir(parents=True, exist_ok=True)
+    (where / "dashboard.html").write_text(dashboard.path("dashboard.html").read_text())
+    print(f"published {where / 'dashboard.html'}" + (f" (branch {branch}: main's is left as it is)" if branch else ""))
+    return str(where / "dashboard.html")
+
+
 # --- returns: polled from an inbox -------------------------------------------
 
 INBOX = DATA / "returns" / "inbox"

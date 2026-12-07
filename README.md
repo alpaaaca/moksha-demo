@@ -12,9 +12,9 @@ Run it on your machine with `moksha dev`, then on a Kubernetes cluster
 | Path | What |
 |---|---|
 | `moksha.yaml` | the project: its name, how its image is built, its pool of workers (0 to 3) |
-| `revenue/` | the pipelines and steps ([pipelines.py](revenue/pipelines.py), [nightly.py](revenue/nightly.py)) |
-| `shop/` | a bigger example: fan-out, retries, an approval gate, sub-runs, a subscription, a long-running poll ([below](#a-bigger-example-the-shop)) |
-| `tests/` | the shop's pipelines tested without a server (`moksha.testing`) |
+| `revenue/` | the pipelines and steps ([pipelines.py](revenue/pipelines.py), [nightly.py](revenue/nightly.py)), and the same in SQL ([in_sql.py](revenue/in_sql.py), [sql/](revenue/sql/)) |
+| `shop/` | a bigger example: fan-out, retries, an approval gate, sub-runs, a subscription, a long-running poll ([below](#a-bigger-example-the-shop)), and a dbt project ([shop/dbt/](shop/dbt/)) |
+| `tests/` | the pipelines, SQL steps and dbt models tested without a server (`moksha.testing`) |
 | `pyproject.toml` | the modules the worker imports (`[tool.moksha]`) |
 | `Dockerfile` | the project's image: moksha's worker image and this code |
 | `kind/` | a local cluster and registry for the Kubernetes part |
@@ -92,6 +92,123 @@ Things to try:
 
 `rm -rf .moksha` forgets every run and data version.
 
+## SQL steps, dbt and branches
+
+Three things newer than v0.2.3, so until the next release they need
+moksha built from a checkout: with [moksha](https://github.com/alpaaaca/moksha)
+cloned beside this directory (`../moksha`), `make setup` builds it into
+`bin/`, makes `.venv` with Python 3.13 and installs the SDK, DuckDB and
+dbt-duckdb into it. (dbt runs on Python 3.10 to 3.13, and the workers
+compile the dbt project with the venv's Python: a venv made with a newer
+one has to go first; delete `.venv`.) Then `make dev` as before.
+
+### SQL steps: `mk.sql`
+
+[revenue/in_sql.py](revenue/in_sql.py) is Daily revenue again, with its
+transforms as SQL files ([revenue/sql/](revenue/sql/)) that run on DuckDB in
+the worker:
+
+```bash
+moksha start daily_sql --param day=2026-10-01 --wait
+moksha replay daily_sql --param day=2026-10-01..2026-10-07
+```
+
+`region_revenue` declares its input with a dataset
+(`inputs={"orders": datasets.orders}`): it gets raw.orders' latest data
+version for the same day, looked up when the pipeline calls it.
+`top_regions` reads what the pipeline passes it, and an argument
+(`{{ min_share }}`). Their results are Parquet, in `mart.region_revenue`
+and `mart.top_regions`.
+
+Things to try:
+
+- **Reuse**: replay the same days again. DuckDB runs locked down (a query
+  can read only its inputs' files), so SQL steps are reused by default:
+  `extract_orders` runs, the SQL steps are reused. Change a SQL file and
+  save: `moksha dev` deploys and says which steps run again.
+- **Lint**: add `now() as at` to `top_regions.sql`'s select and run
+  `python -m moksha.lint`: MK011, a reused step whose result changes every
+  run. A `read_csv('data/orders.csv')` in the SQL is MK010 (a file read
+  directly), and a table that isn't an input MK009.
+- **Without a server**: [tests/test_sql_dbt_branches.py](tests/test_sql_dbt_branches.py)
+  calls the SQL steps on data versions it makes, and gets DuckDB
+  relations back.
+
+### A dbt project, a step per model: `mk.dbt.project`
+
+[shop/dbt/](shop/dbt/) is a dbt project: staging views over three
+sources, marts (order lines in EUR, rejected orders, each region's day
+against its target, margin per category, customers), a seed and tests.
+[shop/analytics.py](shop/analytics.py) maps its sources to datasets that
+Python steps write, and `shop_analytics` brings them in and builds it:
+
+```bash
+moksha start shop_analytics --wait
+moksha start analytics --wait                              # the dbt build on its own
+moksha start analytics --param select=tag:daily --wait     # dbt's select syntax
+```
+
+`moksha start analytics` reports each model (`analytics.order_lines`)
+and its tests (`analytics.order_lines:tests`); each model's result is a
+data version of `analytics.<model>` (`moksha datasets`). In the web UI,
+the `analytics` pipeline's page opens on its steps graph, there before
+it has ever run (moksha knows a dbt project's steps from the project),
+and after a build, how that build left each one.
+
+Things to try:
+
+- **Reuse**: build it twice. The second time every model is reused: the
+  same compiled SQL on the same inputs.
+- **Change one model**: add a column to
+  [customers.sql](shop/dbt/models/marts/customers.sql) (say
+  `round(sum(revenue_eur) / count(distinct order_id), 2) as avg_order_eur`)
+  and save. dbt compiles the project when the workers restart, `moksha dev`
+  says `analytics.customers runs again (its code changed)`, and the next
+  build runs only it and its tests.
+- **A failed test**: make the laptop cost more than it sells for (LT-14's
+  `unit_cost_eur` to 2000.00 in `data/shop/products.csv`) and run
+  `shop_analytics`: `no_negative_margin` fails
+  `analytics.category_margin:tests`, and the build with it. `git checkout
+  data/shop/products.csv` after.
+
+### Branches
+
+A run on a branch (`--branch pr-1`) builds its own data versions without
+touching main's, and reuses what main built:
+
+```bash
+moksha replay daily --param day=2026-10-01..2026-10-03
+```
+
+Now change `daily_revenue` (round to whole units: `Decimal("1")`) and
+save, then:
+
+```bash
+moksha replay daily --branch pr-1 --param day=2026-10-01..2026-10-03
+moksha versions mart.daily_revenue --branch pr-1       # FROM: pr-1
+moksha versions mart.daily_revenue                     # main's: unchanged
+moksha replay daily --param day=2026-10-01..2026-10-03
+```
+
+On pr-1, `extract_orders`' output is the same as main's, and
+`daily_revenue` runs because its code changed. Back on main, with the same
+code, `daily_revenue` and `revenue_report` are **reused from the branch**:
+merging data is reusing it, nothing is copied. Put `Decimal("0.01")` back.
+
+A step that writes somewhere moksha doesn't hold asks which branch it is
+on. The shop's dashboard is published by `publish_dashboard`
+([shop/steps.py](shop/steps.py)) to `.published/dashboard.html`; on a
+branch, `mk.branch()` says so, and it writes
+`.published/branches/<branch>/dashboard.html` instead:
+
+```bash
+moksha replay daily_close --branch pr-1 --param day=2026-10-01..2026-10-03
+```
+
+The subscription starts `refresh_dashboard` on pr-1 as well (the branch of
+the new versions), and `ctx.branch` is in its result. Schedules start runs
+on main only.
+
 ## A bigger example: the shop
 
 [shop/](shop/) closes the books of an online shop with four regions
@@ -111,8 +228,9 @@ say their own on their `@mk.step`. Its datasets are declared once, in
 |---|---|
 | `daily_close` ([close.py](shop/close.py)) | fan-out with `step_async`/`gather` and `max_parallel`; retries with backoff (a flaky FX API, a late file), `NonRetryable`, catching `StepFailed` to close a day partial; a gate that compares the day with the week before (`ctx.latest_version` and the versions' meta) and waits for a person (`wait_signal`, with a timeout) |
 | `month_end` ([month.py](shop/month.py)) | closes the month's open days as sub-runs (`ctx.run`, `RunFailed`), then rolls the month up |
-| `refresh_dashboard` ([dashboard.py](shop/dashboard.py)) | starts by itself on new daily summaries (`Subscription`, debounced), redraws an HTML dashboard; `Keep` retention |
+| `refresh_dashboard` ([dashboard.py](shop/dashboard.py)) | starts by itself on new daily summaries (`Subscription`, debounced), redraws an HTML dashboard; `Keep` retention; publishes it, elsewhere on a branch (`mk.branch()`) |
 | `watch_returns` ([returns.py](shop/returns.py)) | a run that polls an inbox until told to stop: a signal wait as an interruptible sleep, `continue_as_new` to keep its history short |
+| `shop_analytics` ([analytics.py](shop/analytics.py)) | Python brings the data in, a dbt project ([shop/dbt/](shop/dbt/)) transforms it, a step per model ([above](#a-dbt-project-a-step-per-model-mkdbtproject)) |
 
 With `moksha dev` running:
 
@@ -159,8 +277,9 @@ Things to try:
 - **A source fixed late**: copy `data/shop/orders/latam/2026-10-08.jsonl`
   to `2026-10-09.jsonl` and replay 10-09: latam is in, the other
   regions' cleans are reused, and the dashboard redraws.
-- **Tests**: `python -m pytest tests` (or `python tests/test_shop.py`)
-  runs every branch above against scripted results, in a second.
+- **Tests**: `python -m pytest tests` (or `make test`) runs every branch
+  above against scripted results, and the SQL steps and dbt models on
+  real data, in a few seconds.
 
 ## On Kubernetes: kind, `helm install`, `moksha deploy`
 
@@ -176,7 +295,10 @@ kubectl --context kind-moksha -n moksha port-forward svc/moksha 7070   # leave i
 ```
 
 The chart installs only the server; the server runs what you deploy to
-it. In another terminal, here:
+it. The [Dockerfile](Dockerfile) installs DuckDB and dbt-duckdb and
+compiles the dbt project once; for the SQL steps, dbt and branches its
+base image must be a worker built from moksha's checkout (the Dockerfile
+says how). In another terminal, here:
 
 ```bash
 moksha deploy --push
