@@ -13,6 +13,9 @@ shop_daily = mk.Dataset("mart.shop_daily", partition="day")
 daily_report = mk.Dataset("reports.shop_daily", partition="day")
 monthly_report = mk.Dataset("reports.shop_monthly", partition="month")
 dashboard = mk.Dataset("reports.shop_dashboard", keep=mk.Keep(versions=10))
+# The payment provider's settlement for a day: what it paid out, per region
+# and currency, after its fees (settlement.py, from the provider's export).
+settlements = mk.Dataset("raw.shop_settlements", partition="day")
 
 # What the dbt project (analytics.py) reads: dbt sources are unpartitioned
 # datasets, so these hold everything delivered so far. ref.products is

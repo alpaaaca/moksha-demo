@@ -230,6 +230,7 @@ say their own on their `@mk.step`. Its datasets are declared once, in
 | `month_end` ([month.py](shop/month.py)) | closes the month's open days as sub-runs (`ctx.run`, `RunFailed`), then rolls the month up |
 | `refresh_dashboard` ([dashboard.py](shop/dashboard.py)) | starts by itself on new daily summaries (`Subscription`, debounced), redraws an HTML dashboard; `Keep` retention; publishes it, elsewhere on a branch (`mk.branch()`) |
 | `watch_returns` ([returns.py](shop/returns.py)) | a run that polls an inbox until told to stop: a signal wait as an interruptible sleep, `continue_as_new` to keep its history short |
+| `settlement` ([settlement.py](shop/settlement.py)) | waits for an outside system: asks the payment provider for an export, then waits for its callback (`wait_signal` with a deadline), and loads what the callback points at; cancels the job when no callback comes |
 | `shop_analytics` ([analytics.py](shop/analytics.py)) | Python brings the data in, a dbt project ([shop/dbt/](shop/dbt/)) transforms it, a step per model ([above](#a-dbt-project-a-step-per-model-mkdbtproject)) |
 
 With `moksha dev` running:
@@ -274,6 +275,14 @@ Things to try:
   "defective"}' > data/shop/returns/inbox/2026-10-21-0001.json`. It
   records it within 15 seconds; after 20 polls it continues as a new
   run. `moksha signal <run> stop` ends it.
+- **An outside system that calls back**: run the stand-in payment
+  provider in a terminal of its own (`make vendor`), then `make settlement
+  DAY=2026-10-03`. The run asks for the export and waits; about 10 seconds
+  later [vendor.py](shop/vendor.py) calls moksha's API with plain HTTP
+  (`RunService/SignalRun`), and the run loads the export. `make vendor
+  SILENT=1` never calls back: with `WAIT=1` the run gives up after a
+  minute and cancels the job. `DAY=2026-11-01` has no payments, and the
+  provider's "failed" fails the run with its reason.
 - **A source fixed late**: copy `data/shop/orders/latam/2026-10-08.jsonl`
   to `2026-10-09.jsonl` and replay 10-09: latam is in, the other
   regions' cleans are reused, and the dashboard redraws.

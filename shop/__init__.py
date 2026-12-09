@@ -6,6 +6,9 @@
     month.py      month_end: closes the days still open (sub-runs), then rolls up
     dashboard.py  refresh_dashboard: starts by itself when a day is closed
     returns.py    watch_returns: a long-running poll of an inbox, continue_as_new
+    settlement.py settlement: asks the payment provider for an export, waits
+                  for its callback (a signal, with a deadline)
+    vendor.py     the provider, a stand-in: python -m shop.vendor
 
     datasets.py   the datasets the steps write, declared once
 

@@ -41,7 +41,7 @@ SDK_RELEASE ?= v0.2.3
 
 .DEFAULT_GOAL := help
 .PHONY: help setup build build-quick venv sdk sdk-release deps dev open daily daily-sql backfill backfill-close \
-        close approve month returns return stop analytics models versions published lint test reset
+        close approve month returns return stop settlement vendor analytics models versions published lint test reset
 
 help: ## what each target does
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  \033[1m%-15s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -127,6 +127,12 @@ return: ## drop a return into the shop's inbox for watch_returns to pick up
 stop: ## stop a loop: make stop RUN=<run id>
 	@test -n "$(RUN)" || { echo "which run? make stop RUN=<run id>"; exit 1; }
 	$(CLI) signal --server $(URL) $(RUN) stop
+
+settlement: ## ask the provider for a day's settlement, wait for its callback: make settlement DAY=2026-10-03 [WAIT=30]
+	$(CLI) start --server $(URL) $(ON) settlement --param day=$(DAY) $(if $(WAIT),--param wait_minutes=$(WAIT)) --wait
+
+vendor: venv ## the stand-in payment provider: makes exports, calls back [DELAY=10] [SILENT=1: never calls back]
+	"$(PYTHON)" -m shop.vendor --server $(URL) $(if $(DELAY),--delay $(DELAY)) $(if $(SILENT),--silent)
 
 analytics: ## bring the shop's data in and build the dbt models: make analytics [SELECT=tag:daily]
 	$(CLI) start --server $(URL) $(ON) shop_analytics $(if $(SELECT),--param select=$(SELECT)) --wait

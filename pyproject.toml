@@ -11,4 +11,5 @@ dependencies = ["duckdb>=1.1", "dbt-duckdb>=1.9"]
 # (python -m moksha.worker): the modules that define pipelines and steps.
 [tool.moksha]
 modules = ["revenue.pipelines", "revenue.nightly", "revenue.in_sql",
-           "shop.steps", "shop.close", "shop.month", "shop.dashboard", "shop.returns", "shop.analytics"]
+           "shop.steps", "shop.close", "shop.month", "shop.dashboard", "shop.returns", "shop.analytics",
+           "shop.settlement"]
