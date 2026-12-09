@@ -1,0 +1,14 @@
+# The shop's analytics as a dbt project. moksha runs it a step per model
+# (shop/analytics.py): each model is a data version of analytics.<model>,
+# reused when neither its SQL nor what it reads changed.
+name: analytics
+version: "1.0"
+profile: analytics
+config-version: 2
+
+models:
+  analytics:
+    staging:
+      +materialized: view
+    marts:
+      +materialized: table

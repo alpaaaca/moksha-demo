@@ -1,0 +1,8 @@
+# What dbt writes: the compiled project (moksha compiles it when the
+# models change, and the image build compiles it once), logs.
+target/
+logs/
+dbt_packages/
+*.duckdb
+*.wal
+.user.yml

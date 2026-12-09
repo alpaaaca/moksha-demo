@@ -7,6 +7,7 @@ the real source data.
 
 import json
 import sys
+from decimal import Decimal
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -18,6 +19,8 @@ from shop import datasets, steps  # noqa: E402
 from shop.close import daily_close  # noqa: E402
 from shop.month import month_end  # noqa: E402
 from shop.returns import watch_returns  # noqa: E402
+from shop.settlement import settlement  # noqa: E402
+from shop import vendor  # noqa: E402
 
 
 def part(region, revenue="1000.00", orders=40, rejected=0):
@@ -109,6 +112,54 @@ def test_watch_returns_continues_as_new_with_its_cursor():
 def test_watch_returns_stops_on_signal():
     r = testing.run(watch_returns, {}, steps={"poll_returns": []}, signals={"stop": None})
     assert r.status == "completed" and r.result["stopped"]
+
+
+JOB = "settle-2026-10-03-test-run"  # request_settlement's ID for the test run
+
+
+def settled(**over):
+    s = {"request_settlement": lambda day, run_id: f"settle-{day}-{run_id}", "cancel_settlement": True,
+         "load_settlement": lambda location, day: {"rows": 5, "payments": 40, "net": {"EUR": "3000.00"}}}
+    return {**s, **over}
+
+
+def test_settlement_loads_the_export_the_provider_calls_back_with():
+    loaded = []
+    r = testing.run(settlement, {"day": "2026-10-03"},
+                    steps=settled(load_settlement=lambda location, day: loaded.append(location) or {"rows": 5}),
+                    signals={"settlement_ready": {"job": JOB, "status": "succeeded", "location": "/exports/x.csv"}})
+    assert r.status == "completed", r.message
+    assert loaded == ["/exports/x.csv"] and r.result["job"] == JOB
+    assert [c.name for c in r.steps] == ["request_settlement", "load_settlement"]
+
+
+def test_settlement_fails_with_the_providers_reason():
+    r = testing.run(settlement, {"day": "2026-11-01"}, steps=settled(),
+                    signals={"settlement_ready": {"job": "settle-2026-11-01-test-run", "status": "failed",
+                                                  "error": "no payments on 2026-11-01"}})
+    assert r.status == "failed" and "no payments on 2026-11-01" in r.message
+    assert "load_settlement" not in [c.name for c in r.steps]
+
+
+def test_settlement_without_a_callback_cancels_the_job_and_fails():
+    r = testing.run(settlement, {"day": "2026-10-03", "wait_minutes": 5}, steps=settled())
+    assert r.status == "failed" and "within 5 min" in r.message
+    assert [c.name for c in r.steps] == ["request_settlement", "cancel_settlement"]
+
+
+def test_settlement_refuses_a_callback_for_another_job():
+    r = testing.run(settlement, {"day": "2026-10-03"}, steps=settled(),
+                    signals={"settlement_ready": {"job": "settle-2026-10-02-other", "status": "succeeded",
+                                                  "location": "/exports/y.csv"}})
+    assert r.status == "failed" and "this run asked for" in r.message
+
+
+def test_vendor_export_nets_out_its_fees():
+    rows = vendor.export("2026-10-03")
+    assert {r["region"] for r in rows} == {"eu", "us", "apac", "latam"}
+    for r in rows:
+        assert Decimal(r["gross"]) - Decimal(r["fees"]) == Decimal(r["net"])
+    assert vendor.export("2026-11-01") == []
 
 
 # --- the steps themselves, on the real data -----------------------------------

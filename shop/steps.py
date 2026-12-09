@@ -316,6 +316,25 @@ def render_dashboard(days: list[dict]) -> str:
     return days[-1]["day"] if days else ""
 
 
+# Where publish_dashboard puts the dashboard for people to open. A hidden
+# directory, so moksha dev doesn't take its changes for code changes.
+PUBLISH_DIR = Path(os.environ.get("SHOP_PUBLISH_DIR", DATA.parent.parent / ".published"))
+
+
+# reuse=False: it writes outside moksha, so it must run each time. Its
+# fingerprint doesn't hold the branch either, so it asks.
+@mk.step(reuse=False)
+def publish_dashboard(dashboard: mk.DataVersion) -> str:
+    """The dashboard where people open it: on main, the one they see; on a
+    branch, beside it, under branches/<branch>/."""
+    branch = mk.branch()  # None on main
+    where = PUBLISH_DIR / "branches" / branch if branch else PUBLISH_DIR
+    where.mkdir(parents=True, exist_ok=True)
+    (where / "dashboard.html").write_text(dashboard.path("dashboard.html").read_text())
+    print(f"published {where / 'dashboard.html'}" + (f" (branch {branch}: main's is left as it is)" if branch else ""))
+    return str(where / "dashboard.html")
+
+
 # --- returns: polled from an inbox -------------------------------------------
 
 INBOX = DATA / "returns" / "inbox"
@@ -351,3 +370,70 @@ def record_returns(returns: list[dict], batch: str) -> dict:
     reasons = Counter(r.get("reason", "?") for r in ok)
     print(", ".join(f"{n}× {why}" for why, n in reasons.most_common()) or "nothing readable")
     return {"recorded": len(ok), "skipped": len(returns) - len(ok), "reasons": dict(reasons)}
+
+
+# --- settlement: an export the payment provider makes, and calls back on ------
+#
+# The provider (shop/vendor.py, a stand-in) takes a job from a folder and,
+# when its export is ready, calls moksha's API to signal the run that asked.
+# In real life the job would be an HTTPS request to the provider and the
+# export an object in its bucket; the shape is the same.
+
+VENDOR = DATA / "vendor"
+VENDOR_JOBS = VENDOR / "jobs"
+SETTLEMENT_SIGNAL = "settlement_ready"
+SETTLEMENT_COLUMNS = ["region", "currency", "payments", "gross", "fees", "net"]
+
+
+@mk.step(reuse=False)
+def request_settlement(day: str, run_id: str) -> str:
+    """Ask the provider for the day's settlement export, telling it which
+    run to signal when it is ready. Returns the job's ID.
+
+    The ID comes from the run and the day, so a retry of this step asks
+    for the same job again instead of starting a second one."""
+    job = f"settle-{day}-{run_id}"
+    VENDOR_JOBS.mkdir(parents=True, exist_ok=True)
+    f = VENDOR_JOBS / f"{job}.json"
+    if f.exists():
+        print(f"{job}: already requested")
+        return job
+    request = {"job": job, "day": day, "callback": {"run": run_id, "signal": SETTLEMENT_SIGNAL}}
+    tmp = f.with_suffix(".tmp")
+    tmp.write_text(json.dumps(request, indent=2) + "\n")
+    tmp.rename(f)  # the provider never sees half a request
+    print(f"{job}: requested; the provider signals {SETTLEMENT_SIGNAL!r} when it's ready")
+    return job
+
+
+@mk.step(reuse=False)
+def cancel_settlement(job: str) -> bool:
+    """Tell the provider to drop a job nobody waits for any more."""
+    VENDOR_JOBS.mkdir(parents=True, exist_ok=True)
+    (VENDOR_JOBS / f"{job}.cancel").touch()
+    print(f"{job}: cancelled")
+    return True
+
+
+@mk.step(reuse=False, output=datasets.settlements)
+def load_settlement(location: str, day: str) -> dict:
+    """The provider's export, at the location its callback gave, as the
+    day's version of raw.shop_settlements. reuse=False: the file is the
+    provider's, and moksha can't fingerprint it."""
+    src = Path(location)
+    if not src.is_file():
+        raise mk.NonRetryable(f"the provider said the export is at {location}, and nothing is there")
+    with src.open(newline="") as f:
+        rows = list(csv.DictReader(f))
+    if rows and list(rows[0]) != SETTLEMENT_COLUMNS:
+        raise mk.NonRetryable(f"{src.name}: columns {list(rows[0])}, want {SETTLEMENT_COLUMNS}")
+    out = mk.output()
+    (out.path / "settlement.csv").write_text(src.read_text())
+    net: dict[str, Decimal] = defaultdict(Decimal)
+    for r in rows:
+        net[r["currency"]] += Decimal(r["net"])
+    out.stats["rows"] = len(rows)
+    out.meta["net"] = {c: str(v) for c, v in sorted(net.items())}
+    print(f"{day}: " + (", ".join(f"{v} {c}" for c, v in sorted(net.items())) or "nothing") + " paid out")
+    return {"rows": len(rows), "payments": sum(int(r["payments"]) for r in rows),
+            "net": {c: str(v) for c, v in sorted(net.items())}}

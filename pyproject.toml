@@ -2,9 +2,14 @@
 name = "revenue-example"
 version = "0.1.0"
 requires-python = ">=3.12"
+# What the steps need beyond moksha's SDK: DuckDB for the SQL steps
+# (revenue/in_sql.py) and the dbt models; dbt with its DuckDB adapter to
+# compile shop/dbt (dbt runs on Python 3.10 to 3.13).
+dependencies = ["duckdb>=1.1", "dbt-duckdb>=1.9"]
 
 # What the moksha worker imports when started without module names
 # (python -m moksha.worker): the modules that define pipelines and steps.
 [tool.moksha]
-modules = ["revenue.pipelines", "revenue.nightly",
-           "shop.steps", "shop.close", "shop.month", "shop.dashboard", "shop.returns"]
+modules = ["revenue.pipelines", "revenue.nightly", "revenue.in_sql",
+           "shop.steps", "shop.close", "shop.month", "shop.dashboard", "shop.returns", "shop.analytics",
+           "shop.settlement"]

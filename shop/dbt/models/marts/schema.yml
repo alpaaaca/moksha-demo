@@ -1,0 +1,30 @@
+version: 2
+
+# dbt's tests run in moksha as one step per model, after it
+# (analytics.<model>:tests): a failed test fails the build and stops what
+# reads the model; severity: warn only logs.
+models:
+  - name: order_lines
+    columns:
+      - name: order_id
+        data_tests: [not_null]
+      - name: region
+        data_tests:
+          - relationships:
+              arguments: {to: ref('regions'), field: code}
+      - name: revenue_eur
+        data_tests: [not_null]
+  - name: region_days
+    columns:
+      - name: of_target
+        data_tests:
+          - not_null:
+              config: {severity: warn}
+  - name: customers
+    columns:
+      - name: customer
+        data_tests: [unique, not_null]
+  - name: category_margin
+    columns:
+      - name: category
+        data_tests: [unique]
